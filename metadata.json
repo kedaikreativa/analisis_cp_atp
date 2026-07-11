@@ -1,0 +1,6 @@
+{
+  "name": "Analisis Kurikulum Merdeka",
+  "description": "Aplikasi sistem Analisis Kurikulum Merdeka (CP ke KKTP) berbasis web dengan alur pemetaan dokumen kurikulum secara komprehensif, mendukung drag and drop ATP, penyusunan KKTP interaktif, dan export ke dokumen cetak/Word.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
