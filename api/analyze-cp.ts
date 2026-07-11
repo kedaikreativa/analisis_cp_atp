@@ -1,17 +1,28 @@
 import { GoogleGenAI } from "@google/genai";
 
-export default async function handler(req: any, res: any) {
+export const config = {
+  runtime: 'edge',
+};
+
+export default async function handler(req: Request) {
   if (req.method !== "POST") {
-    return res.status(405).json({ error: "Method not allowed" });
-  }
-
-  const { cpText, elements } = req.body;
-
-  if (!cpText) {
-    return res.status(400).json({ error: "Teks CP tidak boleh kosong" });
+    return new Response(JSON.stringify({ error: "Method not allowed" }), {
+      status: 405,
+      headers: { "Content-Type": "application/json" }
+    });
   }
 
   try {
+    const body = await req.json();
+    const { cpText, elements } = body;
+
+    if (!cpText) {
+      return new Response(JSON.stringify({ error: "Teks CP tidak boleh kosong" }), {
+        status: 400,
+        headers: { "Content-Type": "application/json" }
+      });
+    }
+
     const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
     
     const elemenPrompt = elements && elements.length > 0 
@@ -72,6 +83,7 @@ Kembalikan hasil HANYA dalam format JSON dengan struktur persis seperti berikut 
       contents: prompt,
       config: {
         temperature: 0.2,
+        responseMimeType: "application/json",
       }
     });
 
@@ -82,7 +94,10 @@ Kembalikan hasil HANYA dalam format JSON dengan struktur persis seperti berikut 
     const textResponse = response.text.replace(/\`\`\`json/g, '').replace(/\`\`\`/g, '');
     const parsedData = JSON.parse(textResponse);
     
-    res.status(200).json(parsedData);
+    return new Response(JSON.stringify(parsedData), {
+      status: 200,
+      headers: { "Content-Type": "application/json" }
+    });
   } catch (error: any) {
     console.error("AI Analysis error:", error);
     
@@ -100,6 +115,9 @@ Kembalikan hasil HANYA dalam format JSON dengan struktur persis seperti berikut 
       errorMessage = "Sistem AI menghasilkan format yang tidak valid (Bukan JSON). Mohon coba lagi.";
     }
     
-    res.status(500).json({ error: errorMessage });
+    return new Response(JSON.stringify({ error: errorMessage }), {
+      status: 500,
+      headers: { "Content-Type": "application/json" }
+    });
   }
 }
