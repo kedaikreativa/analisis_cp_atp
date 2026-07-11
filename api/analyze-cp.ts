@@ -1,47 +1,47 @@
 import { GoogleGenAI } from "@google/genai";
 
-export const config = {
-  runtime: 'edge',
-};
-
-export default async function handler(req: Request) {
+export default async function handler(req: any, res: any) {
   if (req.method !== "POST") {
-    return new Response(JSON.stringify({ error: "Method not allowed" }), {
-      status: 405,
-      headers: { "Content-Type": "application/json" }
-    });
+    return res.status(405).json({ error: "Method not allowed" });
   }
 
   try {
-    const body = await req.json();
-    const { cpText, elements } = body;
+    const { cpText, phase, grade, subject, elementCPs } = req.body;
 
-    if (!cpText) {
-      return new Response(JSON.stringify({ error: "Teks CP tidak boleh kosong" }), {
-        status: 400,
-        headers: { "Content-Type": "application/json" }
-      });
+    if (!cpText && (!elementCPs || elementCPs.length === 0)) {
+      return res.status(400).json({ error: "Teks CP tidak boleh kosong" });
     }
 
     const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
     
-    const elemenPrompt = elements && elements.length > 0 
-      ? `Untuk setiap tujuan pembelajaran, tentukan juga elemen mana yang paling relevan dari daftar elemen berikut: ${elements.join(", ")}.` 
-      : `Jika teks CP mengandung nama elemen (seperti 'Menyimak', 'Membaca', dll), masukkan ke dalam field elemen.`;
+    const prompt = `Anda adalah ahli kurikulum dan instruksional design Kurikulum Merdeka. 
+Tugas Anda adalah memecah Capaian Pembelajaran (CP) berikut menjadi Tujuan Pembelajaran (TP), Alur Tujuan Pembelajaran (ATP), dan Kriteria Ketercapaian Tujuan Pembelajaran (KKTP).
+Pastikan hasil analisis Anda menghasilkan Tujuan Pembelajaran (TP) yang memecah kompetensi majemuk menjadi spesifik, sesuai dengan materi, dan sangat relevan untuk meningkatkan kompetensi, khususnya keterampilan praktik (hardskill & softskill) untuk SMK/Kejuruan.
 
-    const prompt = `
-Anda adalah seorang ahli Kurikulum Merdeka di Indonesia. 
-Tugas Anda adalah menganalisis teks Capaian Pembelajaran (CP) berikut dan memecahnya menjadi Tujuan Pembelajaran (TP) yang terukur dan spesifik, serta membuat Kriteria Ketercapaian Tujuan Pembelajaran (KKTP).
+Contoh Pemecahan CP yang baik:
+CP: "Menerapkan perencanaan (berupa gambar kerja, kebutuhan alat, bahan serta biaya), pemasangan instalasi motor listrik"
+TP yang dihasilkan:
+1. Menerapkan perencanaan gambar kerja pemasangan instalasi motor
+2. Menerapkan perencanaan kebutuhan alat dan bahan pemasangan instalasi motor
+3. Menerapkan perencanaan biaya pemasangan instalasi motor
 
-Teks CP:
-"${cpText}"
+Informasi Konteks:
+- Mata Pelajaran: ${subject || "Tidak disebutkan"}
+- Fase: ${phase || "Tidak disebutkan"}
+- Kelas: ${grade || "Tidak disebutkan"}
+
+Teks CP / Elemen yang dianalisis:
+${elementCPs && elementCPs.length > 0 
+  ? elementCPs.map((e: any) => `Elemen: ${e.element}\nCP: ${e.cpText}`).join('\n\n')
+  : `CP: ${cpText}`
+}
 
 Instruksi:
-1. Pecah CP di atas menjadi beberapa Tujuan Pembelajaran (TP).
+1. Ekstrak dan pecah CP menjadi Tujuan Pembelajaran (TP) yang spesifik (seperti contoh di atas).
+   Jika ada beberapa Elemen, kelompokkan TP berdasarkan Elemennya.
+   Untuk setiap TP, tentukan Kata Kerja Operasional (KKO) dan Ruang Lingkup Materi.
+   Teks lengkap TP adalah gabungan dari KKO dan Materi (misal: "Menerapkan perencanaan gambar kerja pemasangan instalasi motor").
 2. Untuk setiap TP, tentukan:
-   - "elemen": Elemen CP yang sesuai (misal: "Menyimak", "Pemahaman Biologi", dll). ${elemenPrompt}
-   - Kata Kerja Operasional (KKO) (misal: Menjelaskan, Mengidentifikasi, Merancang).
-   - Materi inti yang dipelajari.
    - Alokasi waktu (JP) yang masuk akal (misal 2, 4, 6).
    - Strategi/Metode mengajar yang cocok (misal: Project Based Learning, Praktikum, Demonstrasi).
    - Sarana prasarana yang diperlukan (misal: Bengkel, Komputer, Alat Praktik).
@@ -55,12 +55,14 @@ Instruksi:
 
 Kembalikan hasil HANYA dalam format JSON dengan struktur persis seperti berikut (jangan tambahkan markdown lain atau penjelasan):
 {
-  "tujuanPembelajaran": [
+  "tps": [
     {
-      "elemen": "Nama Elemen",
-      "kko": "Memahami",
-      "materi": "Konsep Dasar",
-      "alokasiJP": 4,
+      "id": "generate_unique_string_1",
+      "elemen": "Nama Elemen (jika ada)",
+      "kko": "Menerapkan",
+      "materi": "perencanaan gambar kerja pemasangan instalasi motor",
+      "text": "Menerapkan perencanaan gambar kerja pemasangan instalasi motor",
+      "jp": 4,
       "strategi": "Project Based Learning",
       "sarpras": "Software CAD, Komputer",
       "kktp": {
@@ -75,14 +77,12 @@ Kembalikan hasil HANYA dalam format JSON dengan struktur persis seperti berikut 
       }
     }
   ]
-}
-`;
+}`;
 
     const response = await ai.models.generateContent({
       model: "gemini-2.5-flash",
       contents: prompt,
       config: {
-        temperature: 0.2,
         responseMimeType: "application/json",
       }
     });
@@ -91,13 +91,9 @@ Kembalikan hasil HANYA dalam format JSON dengan struktur persis seperti berikut 
       throw new Error("No response from AI");
     }
     
-    const textResponse = response.text.replace(/\`\`\`json/g, '').replace(/\`\`\`/g, '');
-    const parsedData = JSON.parse(textResponse);
+    const parsedData = JSON.parse(response.text);
     
-    return new Response(JSON.stringify(parsedData), {
-      status: 200,
-      headers: { "Content-Type": "application/json" }
-    });
+    return res.status(200).json(parsedData);
   } catch (error: any) {
     console.error("AI Analysis error:", error);
     
@@ -115,9 +111,6 @@ Kembalikan hasil HANYA dalam format JSON dengan struktur persis seperti berikut 
       errorMessage = "Sistem AI menghasilkan format yang tidak valid (Bukan JSON). Mohon coba lagi.";
     }
     
-    return new Response(JSON.stringify({ error: errorMessage }), {
-      status: 500,
-      headers: { "Content-Type": "application/json" }
-    });
+    return res.status(500).json({ error: errorMessage });
   }
 }
